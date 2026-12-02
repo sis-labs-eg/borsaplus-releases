@@ -5,6 +5,11 @@ Fails the workflow (so GitHub emails the owner) and writes ops_alerts/watchdog.
 Phone push is reserved for two cases only: the feed dead 12h+ in a row, or the news
 publish failing three runs straight. Routine staleness is a red run, not a ping.
 
+Staleness is judged against the producer's own schedule, not a fixed age: a doc is only
+stale when a scheduled run that should already have written it has come and gone (plus a
+grace window for the run to finish). A doc simply waiting for its next run, or for the
+weekend gap between Thursday and Sunday, never fails.
+
 Push is OFF by default and has no topic wired: topic "all" reaches every Borsa user, and
 no user notification is approved. To enable it deliberately, set BP_ALERT_PUSH=1 and
 BP_ALERT_TOPIC=<topic> in the environment.
@@ -16,6 +21,14 @@ P = "projects/borsa-plus-f0779"
 BASE = f"https://firestore.googleapis.com/v1/{P}/databases/(default)/documents/"
 TZ = datetime.timezone(datetime.timedelta(hours=2))
 UTC = datetime.timezone.utc
+
+# Producers this watchdog guards, keyed by the doc they write. Times are UTC because the
+# workflow cron is UTC and Cairo's offset moves with DST; a fixed Cairo hour would drift.
+# days use Python weekday(): Mon=0 .. Sun=6.
+SCHED = {
+    "calls/latest": {"hour": 14, "minute": 45, "days": {6, 0, 1, 2, 3}, "grace": 180},  # calls.yml, 16:45 Cairo in winter
+    "scan/latest": {"hour": 13, "minute": 15, "days": {6, 0, 1, 2, 3}, "grace": 180},   # session-scan.yml, 15:15 Cairo in winter
+}
 
 
 def iso(dt):
@@ -59,14 +72,82 @@ def push(t, title, body, topic):
                                          "notification": {"channel_id": "bp_alert"}}}}, tok=t)
 
 
-def doc_age_hours(t, path, n):
+def _ts(v):
+    try:
+        return datetime.datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def _cairo_local(v):
+    """calls.py writes its 'updated' as 'YYYY-MM-DD HH:MM' in Cairo wall-clock time."""
+    try:
+        return datetime.datetime.strptime(str(v).strip(), "%Y-%m-%d %H:%M").replace(tzinfo=TZ)
+    except Exception:
+        return None
+
+
+def doc_stamp(t, path):
+    """Newest usable write time on a doc, plus which field it came from.
+
+    Accepts a real timestampValue (scan/latest, session/latest) and the plain string form
+    calls.py has always written, so neither producer has to change for this to work.
+    """
     r = call("GET", BASE + path, tok=t)
-    fields = r.get("fields") or {}
-    stamp = (fields.get("at") or fields.get("updated") or {}).get("timestampValue")
-    if not stamp:
-        return None, None
-    d = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-    return (n - d).total_seconds() / 3600.0, stamp
+    f = r.get("fields") or {}
+    for k in ("at", "updated"):
+        v = (f.get(k) or {}).get("timestampValue")
+        if v:
+            d = _ts(v)
+            if d:
+                return d, k + " timestampValue"
+    v = (f.get("updated") or {}).get("stringValue")
+    if v:
+        d = _cairo_local(v)
+        if d:
+            return d, "updated stringValue (Cairo local)"
+    js = (f.get("json") or {}).get("stringValue")
+    if js:
+        try:
+            o = json.loads(js) or {}
+        except Exception:
+            o = {}
+        for k in ("at", "updated"):
+            d = _cairo_local(o.get(k))
+            if d:
+                return d, "json." + k + " (Cairo local)"
+    return None, None
+
+
+def last_scheduled(hour, minute, days, now_utc):
+    """The most recent scheduled run time at or before now."""
+    for back in range(0, 14):
+        d = (now_utc - datetime.timedelta(days=back)).astimezone(UTC)
+        if d.weekday() in days:
+            cand = d.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if cand <= now_utc:
+                return cand
+    return None
+
+
+def freshness(t, path, now_utc, checked):
+    """Problem string, or None. Only stale once a scheduled run had its grace and still nothing newer."""
+    cfg = SCHED[path]
+    key = path.split("/")[0]
+    stamp, how = doc_stamp(t, path)
+    last = last_scheduled(cfg["hour"], cfg["minute"], cfg["days"], now_utc)
+    due = (last + datetime.timedelta(minutes=cfg["grace"])) if last else None
+    checked[key + "_last_write"] = iso(stamp) if stamp else None
+    checked[key + "_write_from"] = how
+    checked[key + "_age_hours"] = round((now_utc - stamp).total_seconds() / 3600.0, 1) if stamp else None
+    checked[key + "_last_scheduled"] = iso(last) if last else None
+    if stamp is None:
+        if due and now_utc >= due:
+            return "%s has no readable timestamp (a run was due at %s)" % (path, iso(last))
+        return None
+    if due and now_utc >= due and stamp < last:
+        return "%s stale: last write %s, the run at %s never landed" % (path, iso(stamp), iso(last))
+    return None
 
 
 def main():
@@ -99,19 +180,10 @@ def main():
         problems.append("news publish failed %d runs in a row" % streak)
         pushes.append(("Borsa Plus: publishing failing", "News publish failed %d runs straight." % streak))
 
-    # the daily session scan (Sun-Thu)
-    if cairo.weekday() in (6, 0, 1, 2, 3):
-        age, stamp = doc_age_hours(t, "scan/latest", n)
-        checked["scan_age_hours"] = None if age is None else round(age, 1)
-        if age is None:
-            problems.append("scan/latest has no timestamp")
-        elif age > 26:
-            problems.append("session scan doc stale %.1fh (last %s)" % (age, stamp))
-
-    age, stamp = doc_age_hours(t, "calls/latest", n)
-    checked["calls_age_hours"] = None if age is None else round(age, 1)
-    if age is None:
-        problems.append("calls/latest has no timestamp")
+    for path in SCHED:
+        p = freshness(t, path, n, checked)
+        if p:
+            problems.append(p)
 
     topic = os.environ.get("BP_ALERT_TOPIC", "").strip()
     push_on = os.environ.get("BP_ALERT_PUSH", "").strip() == "1" and bool(topic)
