@@ -65,7 +65,11 @@ def save(s):
         print('state write failed:', e)
     sys.path.insert(0, D)
     from fcm_tok import token, call
-    r = call('PATCH', URL, {'fields': {'updated': {'stringValue': s['updated']}, 'json': {'stringValue': js}}}, tok=token())
+    # a real Firestore timestamp next to the human string, so freshness checks can read it
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    r = call('PATCH', URL, {'fields': {'updated': {'stringValue': s['updated']},
+                                       'at': {'timestampValue': stamp},
+                                       'json': {'stringValue': js}}}, tok=token())
     print('hits %s/%s rate %s pending %s | firestore %s' % (s['hits'], s['resolved'], s['rate'], s['pending'], 'ok' if 'name' in r else r))
 
 def corr(x, y):
