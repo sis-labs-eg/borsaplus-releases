@@ -24,10 +24,15 @@ From the bundle (keeps the exact commit):
 | workflow | cron (UTC) | Cairo | script |
 |---|---|---|---|
 | news-hourly | `7 * * * *` | every hour at :07 | `jobs/news_hourly.py --max-age-hours 12 --disc-days 3` |
+| earnings-watch | `12 7 * * 0` | Sunday 09:12 | `jobs/earnings_watch.py` |
+| sharia-refresh | `10 8 1 * *` | 1st, 10:10 | `jobs/sharia_refresh.py --check` (+ merge of a committed `jobs/sharia_input.json`) |
 | session-scan | `15 13 * * 0-4` | 15:15 Sun-Thu | `jobs/daily_scan.py` |
+| session-docs | `32 14 * * 0-4` | 16:32 Sun-Thu | `jobs/session_scan.py`, `jobs/index_daily.py` |
+| content-sync | `35 14 * * *` | 16:35 daily | `jobs/content_sync.py` |
 | calls | `45 14 * * 0-4` | 16:45 Sun-Thu | `jobs/calls.py --snap` |
-| content-sync | `30 14 * * *` | 16:30 daily | `jobs/content_sync.py` |
 | watchdog | `*/30 * * * *` | every 30 min | `jobs/watchdog.py` |
+
+No two workflows start in the same minute: watchdog owns `:00`/`:30`, news owns `:07`.
 
 GitHub cron is UTC; Cairo is UTC+2. Sunday is `0` in GitHub cron.
 
@@ -74,12 +79,13 @@ push when `BP_ALERT_PUSH=1` and `BP_ALERT_TOPIC=<topic>` are set deliberately.
 
 `funds_nav.py` stays with the app agent (needs a browser).
 
-`session_scan.py`, `index_daily.py`, `earnings_watch.py` and `sharia_refresh.py` are now in `jobs/`
+`session_scan.py`, `index_daily.py`, `earnings_watch.py` and `sharia_refresh.py` are in `jobs/`
 too (committed 2026-12-02), with `fund_scan.py`, `fund_extras.py` and the `fund_extras.json`
-snapshot that `earnings_watch.py` needs. None of the four has a workflow file yet, so they do not
-run on cron until one is added: `session_scan.py` (16:30 Sun-Thu, writes `session/latest`),
-`index_daily.py` (16:30 Sun-Thu, writes `idx/EGX30`), `earnings_watch.py` (Sunday morning) and
-`sharia_refresh.py` (monthly, 1st).
+snapshot that `earnings_watch.py` needs, and each now has a workflow (see the table).
+
+`sharia_refresh.py` cannot read its sources itself: those pages need a browser, so the monthly
+reading stays with the app agent and arrives as `jobs/sharia_input.json`. The workflow checks
+freshness every month and merges that file when it is committed.
 
 Note the two things a cron run needs that disk cannot give it: `earnings_seen.json` state now lives
 in Firestore (`ops_state/earnings_seen`), and `fund_extras.json` is a static snapshot in the repo

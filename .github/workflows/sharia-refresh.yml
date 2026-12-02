@@ -1,0 +1,46 @@
+name: sharia-refresh
+# 1st of the month, 10:10 Cairo (08:10 UTC).
+#
+# sharia_refresh.py does not read the sources itself: the published sharia lists (كاشف، نور البورصة،
+# EGXBot، مؤشر EGX33) are JavaScript pages, so the reading happens in a browser and lands as a small
+# JSON file. This workflow therefore does two things:
+#   1. --check: print each source's date and age, so a month nobody refreshed it is visible.
+#   2. merge jobs/sharia_input.json when that file has been committed ({"source","date","verdicts","purif"}).
+# The browser reading itself stays with the app agent; this is the merge half.
+on:
+  schedule:
+    - cron: '10 8 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sharia-refresh
+  cancel-in-progress: false
+
+jobs:
+  sharia:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/150771593693/locations/global/workloadIdentityPools/github/providers/github
+          service_account: firebase-adminsdk-fbsvc@borsa-plus-f0779.iam.gserviceaccount.com
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet google-auth requests
+      - name: source freshness
+        working-directory: jobs
+        run: python sharia_refresh.py --check
+      - name: merge a committed input file, when one exists
+        working-directory: jobs
+        run: |
+          if [ -f sharia_input.json ]; then
+            python sharia_refresh.py --from sharia_input.json
+          else
+            echo "no jobs/sharia_input.json committed: nothing to merge. The source reading needs the cloud browser."
+          fi

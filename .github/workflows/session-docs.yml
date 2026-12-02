@@ -1,0 +1,35 @@
+name: session-docs
+# 16:32 Cairo (14:32 UTC), Sunday-Thursday: the "ملخص جلسة اليوم" card (session/latest) and
+# idx/EGX30. Two minutes after watchdog's :30 tick so the two never start in the same minute.
+on:
+  schedule:
+    - cron: '32 14 * * 0-4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: session-docs
+  cancel-in-progress: false
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/150771593693/locations/global/workloadIdentityPools/github/providers/github
+          service_account: firebase-adminsdk-fbsvc@borsa-plus-f0779.iam.gserviceaccount.com
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet google-auth requests
+      - name: session summary
+        working-directory: jobs
+        run: python session_scan.py
+      - name: EGX30 index history
+        working-directory: jobs
+        run: python index_daily.py

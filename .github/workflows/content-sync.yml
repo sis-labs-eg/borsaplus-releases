@@ -1,8 +1,9 @@
 name: content-sync
-# 16:30 Cairo (14:30 UTC) daily: rebuild the app's content docs from Firestore sources.
+# 16:35 Cairo (14:35 UTC) daily: rebuild the app's content docs from Firestore sources.
+# Moved off 16:30 so it never starts in the same minute as watchdog's :30 tick.
 on:
   schedule:
-    - cron: '30 14 * * *'
+    - cron: '35 14 * * *'
   workflow_dispatch:
 
 permissions:
