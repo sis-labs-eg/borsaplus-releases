@@ -5,6 +5,7 @@ name: asset-names
 # borsaplus-<version>.apk and borsaplus-latest.apk (stable across releases).
 on:
   push:
+    branches: [main]   # a tag push (e.g. v3.5) has no ops/asset-fix.json change; without this it ran and failed
     paths:
       - ops/asset-fix.json
   workflow_dispatch:
