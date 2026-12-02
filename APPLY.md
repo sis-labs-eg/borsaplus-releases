@@ -64,14 +64,26 @@ Local files are still written when present, purely as a fallback for manual runs
 Red run plus `ops_alerts/watchdog` when: the feed is older than 3h during market hours
 (Sun-Thu 10:00-16:00 Cairo), the feed is dead 12h+, `scan/latest` is older than 26h on a session day,
 `calls/latest` has no timestamp, or news publish failed three runs straight.
-Phone push (FCM topic `all`, channel `bp_alert`) only for the last two cases: feed dead 12h+ and
-three consecutive publish failures. Routine staleness is a red run, never a ping.
+Routine staleness is a red run, never a ping.
+
+Phone push is **off**: no topic is wired and the workflows set no `BP_ALERT_*` variables, because
+topic `all` reaches every Borsa user and no user notification has been approved. The code can still
+push when `BP_ALERT_PUSH=1` and `BP_ALERT_TOPIC=<topic>` are set deliberately.
 
 ## Not in this package
 
-`funds_nav.py` stays with the app agent (needs a browser). `session_scan.py`, `index_daily.py`,
-`earnings_watch.py` and `sharia_refresh.py` are still held by the app agent; `daily_scan.py` and
-`content_sync.py` here cover the session scan and the content rebuild in the meantime.
+`funds_nav.py` stays with the app agent (needs a browser).
+
+`session_scan.py`, `index_daily.py`, `earnings_watch.py` and `sharia_refresh.py` are now in `jobs/`
+too (committed 2026-12-02), with `fund_scan.py`, `fund_extras.py` and the `fund_extras.json`
+snapshot that `earnings_watch.py` needs. None of the four has a workflow file yet, so they do not
+run on cron until one is added: `session_scan.py` (16:30 Sun-Thu, writes `session/latest`),
+`index_daily.py` (16:30 Sun-Thu, writes `idx/EGX30`), `earnings_watch.py` (Sunday morning) and
+`sharia_refresh.py` (monthly, 1st).
+
+Note the two things a cron run needs that disk cannot give it: `earnings_seen.json` state now lives
+in Firestore (`ops_state/earnings_seen`), and `fund_extras.json` is a static snapshot in the repo
+that must be refreshed when company profiles change.
 
 ## After pushing
 

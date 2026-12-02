@@ -4,8 +4,12 @@
 Fails the workflow (so GitHub emails the owner) and writes ops_alerts/watchdog.
 Phone push is reserved for two cases only: the feed dead 12h+ in a row, or the news
 publish failing three runs straight. Routine staleness is a red run, not a ping.
+
+Push is OFF by default and has no topic wired: topic "all" reaches every Borsa user, and
+no user notification is approved. To enable it deliberately, set BP_ALERT_PUSH=1 and
+BP_ALERT_TOPIC=<topic> in the environment.
 """
-import json, sys, datetime, urllib.parse
+import json, os, sys, datetime, urllib.parse
 from fcm_tok import token, call
 
 P = "projects/borsa-plus-f0779"
@@ -46,9 +50,9 @@ def alert(t, severity, message, extra=None):
     return call("PATCH", BASE + "ops_alerts/watchdog", {"fields": fields}, tok=t)
 
 
-def push(t, title, body):
+def push(t, title, body, topic):
     return call("POST", f"https://fcm.googleapis.com/v1/{P}/messages:send",
-                {"message": {"topic": "all",
+                {"message": {"topic": topic,
                              "notification": {"title": title, "body": body},
                              "data": {"kind": "alert"},
                              "android": {"priority": "HIGH",
@@ -109,9 +113,14 @@ def main():
     if age is None:
         problems.append("calls/latest has no timestamp")
 
-    for title, body in pushes[:2]:
-        r = push(t, title, body)
-        print("push:", "ok" if "name" in r else json.dumps(r, ensure_ascii=False)[:200])
+    topic = os.environ.get("BP_ALERT_TOPIC", "").strip()
+    push_on = os.environ.get("BP_ALERT_PUSH", "").strip() == "1" and bool(topic)
+    if pushes and push_on:
+        for title, body in pushes[:2]:
+            r = push(t, title, body, topic)
+            print("push:", "ok" if "name" in r else json.dumps(r, ensure_ascii=False)[:200])
+    elif pushes:
+        print("push skipped (disabled): " + " | ".join(p[0] for p in pushes[:2]))
 
     msg = "; ".join(problems) if problems else "ok"
     alert(t, "fail" if problems else "ok", msg, checked)
