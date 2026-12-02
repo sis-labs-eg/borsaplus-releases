@@ -1,0 +1,55 @@
+name: asset-names
+
+# Keeps release asset names exact. The browser uploader prefixes files with a
+# counter, so assets are re-published here with the names the download links use:
+# borsaplus-<version>.apk and borsaplus-latest.apk (stable across releases).
+on:
+  push:
+    paths:
+      - ops/asset-fix.json
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rename assets on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: sis-labs-eg/borsaplus-releases
+        run: |
+          set -euo pipefail
+          tag=$(jq -r .tag ops/asset-fix.json)
+          src=$(jq -r .from ops/asset-fix.json)
+          mapfile -t names < <(jq -r '.names[]' ops/asset-fix.json)
+          echo "release $tag, source asset $src, target names: ${names[*]}"
+
+          gh release view "$tag" --repo "$REPO" --json assets \
+            --jq '.assets[] | "\(.name) \(.id) \(.size)"'
+
+          rm -rf dl && mkdir dl
+          gh release download "$tag" --repo "$REPO" --pattern "$src" --dir dl
+          f=$(ls dl/*)
+          echo "downloaded $f $(stat -c%s "$f") bytes sha256 $(sha256sum "$f" | cut -d' ' -f1)"
+
+          for n in "${names[@]}"; do
+            cp "$f" "dl/$n"
+            gh release upload "$tag" "dl/$n" --repo "$REPO" --clobber
+            echo "uploaded $n"
+          done
+
+          # drop the counter-prefixed copies the browser uploader created
+          gh release view "$tag" --repo "$REPO" --json assets \
+            --jq '.assets[] | select(.name | test("^[0-9]+-")) | .name' |
+          while read -r bad; do
+            [ -z "$bad" ] && continue
+            gh release delete-asset "$tag" "$bad" --repo "$REPO" --yes
+            echo "deleted $bad"
+          done
+
+          gh release view "$tag" --repo "$REPO" --json assets \
+            --jq '.assets[] | "FINAL \(.name) \(.size) \(.digest // "")"'
