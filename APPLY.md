@@ -30,6 +30,7 @@ From the bundle (keeps the exact commit):
 | session-docs | `32 14 * * 0-4` | 16:32 Sun-Thu | `jobs/session_scan.py`, `jobs/index_daily.py` |
 | content-sync | `35 14 * * *` | 16:35 daily | `jobs/content_sync.py` |
 | calls | `45 14 * * 0-4` | 16:45 Sun-Thu | `jobs/calls.py --snap` |
+| hero-live | `10,40 8-13 * * 0-4` | 10:10-15:40 Sun-Thu | `jobs/hero_live.py` |
 | watchdog | `*/30 * * * *` | every 30 min | `jobs/watchdog.py` |
 
 No two workflows start in the same minute: watchdog owns `:00`/`:30`, news owns `:07`.
@@ -82,6 +83,12 @@ push when `BP_ALERT_PUSH=1` and `BP_ALERT_TOPIC=<topic>` are set deliberately.
 `session_scan.py`, `index_daily.py`, `earnings_watch.py` and `sharia_refresh.py` are in `jobs/`
 too (committed 2026-12-02), with `fund_scan.py`, `fund_extras.py` and the `fund_extras.json`
 snapshot that `earnings_watch.py` needs, and each now has a workflow (see the table).
+
+`hero_live.py` keeps the home hero card on the live feed during a session without an app build: the hero
+reads `session/latest` first and only falls back to the live feed when `i30` is absent, so this job removes
+`i30`/`c30` while a session is live (Mubasher's EGX30 `priceDate` is today) and before the close is written.
+`session_scan.py` writes them back at 16:32, so the close label returns by itself. Nothing else in the doc
+changes; the session summary card does not read those two fields.
 
 `sharia_refresh.py` cannot read its sources itself: those pages need a browser, so the monthly
 reading stays with the app agent and arrives as `jobs/sharia_input.json`. The workflow checks

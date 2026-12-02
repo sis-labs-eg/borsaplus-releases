@@ -1,0 +1,38 @@
+name: hero-live
+# Every 30 min from 10:10 to 15:40 Cairo (08:10-13:40 UTC), Sunday-Thursday.
+#
+# The home hero card reads Firestore session/latest first and only falls back to the live feed when
+# i30 is absent, so during a session it would keep showing yesterday's close while the board below is
+# live. This job removes i30/c30 from session/latest once a session is actually live (Mubasher's EGX30
+# priceDate is today) and before today's close has been written. session_scan.py writes them back at
+# 16:32 with the real close, so the "إغلاق" label returns by itself.
+# Off :00/:30 so it never starts in the same minute as the watchdog.
+on:
+  schedule:
+    - cron: '10,40 8-13 * * 0-4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: hero-live
+  cancel-in-progress: false
+
+jobs:
+  hero:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/150771593693/locations/global/workloadIdentityPools/github/providers/github
+          service_account: firebase-adminsdk-fbsvc@borsa-plus-f0779.iam.gserviceaccount.com
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet google-auth requests
+      - name: keep the hero on the live feed during the session
+        working-directory: jobs
+        run: python hero_live.py
