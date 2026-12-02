@@ -1,0 +1,29 @@
+name: watchdog
+# Every 30 minutes: is the feed alive and are the daily docs fresh?
+# Red run + ops_alerts/watchdog for routine staleness. Phone push only for the feed dead
+# 12h+ or three consecutive publish failures.
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/150771593693/locations/global/workloadIdentityPools/github/providers/github
+          service_account: firebase-adminsdk-fbsvc@borsa-plus-f0779.iam.gserviceaccount.com
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet google-auth requests
+      - name: freshness check
+        working-directory: jobs
+        run: python watchdog.py
