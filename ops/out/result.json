@@ -1,0 +1,15 @@
+{
+  "action": "rules-get",
+  "at": "2026-12-03T08:27:53.267486Z",
+  "ok": true,
+  "release": "projects/borsa-plus-f0779/releases/cloud.firestore",
+  "rulesetName": "projects/borsa-plus-f0779/rulesets/5dea71ed-37cb-4b62-85a8-1186c7f7b5d7",
+  "releaseUpdateTime": "2026-12-02T01:02:02.373843Z",
+  "rulesetCreateTime": "2026-12-02T01:02:02.082815Z",
+  "files": [
+    {
+      "name": "firestore.rules",
+      "content": "rules_version = '2';\n\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /users/{uid} {\n      allow read, delete: if request.auth != null && request.auth.uid == uid;\n      allow create, update: if request.auth != null && request.auth.uid == uid && request.resource.size() < 200000;\n\n      /* One document per install: the FCM registration token that phone receives on.\n         Owner only in both directions, so no one can read another user's token.\n         Writes are limited to the four fields the app sends. */\n      match /devices/{device} {\n        allow read, delete: if request.auth != null && request.auth.uid == uid;\n        allow create, update: if request.auth != null && request.auth.uid == uid\n          && request.resource.data.keys().hasOnly(['token', 'platform', 'appVersion', 'lastSeen'])\n          && request.resource.data.token is string\n          && request.resource.data.token.size() > 20\n          && request.resource.data.token.size() < 4096\n          && request.resource.data.platform == 'android';\n      }\n    }\n    /* notices are read by every app; only the server jobs write them (admin SDK bypasses these rules) */\n    match /notices/{nid} {\n      allow read: if true;\n      allow write: if false;\n    }\n    /* public app content: read-only, written only by the server jobs (admin SDK bypasses these rules) */\n    match /scan/{sid} { allow read: if true; allow write: if false; }\n    match /session/{sid} { allow read: if true; allow write: if false; }\n    match /fund/{fid} { allow read: if true; allow write: if false; }\n    match /funds/{fid} { allow read: if true; allow write: if false; }\n    match /calls/{cid} { allow read: if true; allow write: if false; }\n    match /studies/{sid} { allow read: if true; allow write: if false; }\n    match /sharia/{sid} { allow read: if true; allow write: if false; }\n    match /content/{cid} { allow read: if true; allow write: if false; }\n    match /{document=**} {\n      allow read, write: if false;\n    }\n  }\n}\n"
+    }
+  ]
+}
