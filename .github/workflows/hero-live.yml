@@ -1,15 +1,21 @@
 name: hero-live
-# Every 30 min from 10:10 to 15:40 Cairo (08:10-13:40 UTC), Sunday-Thursday.
+# Two backstop fires a day, 11:10 and 13:10 Cairo (09:10 and 11:10 UTC), Sunday-Thursday.
 #
 # The home hero card reads Firestore session/latest first and only falls back to the live feed when
 # i30 is absent, so during a session it would keep showing yesterday's close while the board below is
 # live. This job removes i30/c30 from session/latest once a session is actually live (Mubasher's EGX30
 # priceDate is today) and before today's close has been written. session_scan.py writes them back at
 # 16:32 with the real close, so the "إغلاق" label returns by itself.
+#
+# The reliable trigger is now the local 10:05/10:20/10:35 wake: GitHub drops about half of the scheduled
+# fires and delivers the rest 40-50 minutes late, which is why the old 12 fires a day could leave the hero
+# on yesterday's close for an hour or more after the open. Nothing re-adds i30/c30 during the session, so
+# the job is idempotent and repeated runs are no-ops. These two fires exist only in case the local run
+# cannot reach Firestore that morning.
 # Off :00/:30 so it never starts in the same minute as the watchdog.
 on:
   schedule:
-    - cron: '10,40 8-13 * * 0-4'
+    - cron: '10 9,11 * * 0-4'
   workflow_dispatch:
 
 permissions:
