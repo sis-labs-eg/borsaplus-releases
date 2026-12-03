@@ -129,6 +129,10 @@ def main():
     quiet = '--quiet' in sys.argv
     now = datetime.datetime.now(TZ)
     today = now.date()
+    from trading_day import close_is_final, refuse_reason
+    if not close_is_final(now):
+        print('GUARD: not writing a %s session row - %s' % (today.isoformat(), refuse_reason(now)))
+        return 3
     data = {'d': today.isoformat(), 'at': now.strftime('%H:%M'), 'isrc': 'TradingView'}
     try:
         ix = tv_indices()
@@ -142,6 +146,9 @@ def main():
         print('tradingview failed:', e)
         return 2
     inv, note = fouda_investors(today)
+    if inv and inv.get('d') and inv['d'] != today.isoformat():
+        print('GUARD: investor page is dated %s, not today %s - refusing to stamp today with older data' % (inv['d'], today.isoformat()))
+        return 3
     data['inv'] = inv
     data['invnote'] = note
     payload = json.dumps(data, ensure_ascii=False, separators=(',', ':'))

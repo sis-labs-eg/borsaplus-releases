@@ -45,11 +45,21 @@ def main():
     dry = '--dry' in sys.argv
     close, chg = tv_close()
     today = datetime.datetime.now(TZ).strftime('%Y-%m-%d')
+    from trading_day import close_is_final, refuse_reason
+    if not close_is_final():
+        print('GUARD: not writing a %s row - %s' % (today, refuse_reason()))
+        return 3
     try:
         doc = load_remote()
     except Exception as e:
         print('remote read failed, using local backup:', e)
         doc = json.load(open(LOCAL, encoding='utf8')) if os.path.exists(LOCAL) else {'d': []}
+    prev = [r for r in doc.get('d', []) if r.get('d') < today]
+    if prev:
+        last = max(prev, key=lambda r: r['d'])
+        if abs(float(last.get('v', 0)) - close) < 1e-9 and abs(float(last.get('c', 0)) - chg) < 1e-9:
+            print('GUARD: feed still shows %s numbers (%.2f, %+.2f%%) - it has not rolled to %s, not writing' % (last['d'], close, chg, today))
+            return 3
     rows = [r for r in doc.get('d', []) if r.get('d') != today]
     rows.append({'d': today, 'v': close, 'c': chg})
     rows.sort(key=lambda r: r['d'])
@@ -64,7 +74,8 @@ def main():
     r = call('PATCH', 'https://firestore.googleapis.com/v1/projects/borsa-plus-f0779/databases/(default)/documents/idx/EGX30',
              {'fields': {'json': {'stringValue': js}}}, tok=token())
     print('firestore:', 'ok' if 'name' in r else r)
+    return 0 if 'name' in r else 2
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

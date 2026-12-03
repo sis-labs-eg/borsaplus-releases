@@ -131,8 +131,18 @@ def main():
         print('started', json.dumps(base, ensure_ascii=False)); save(s); return
     if not s: raise SystemExit('run --init first')
     if '--snap' in a:
-        sp = snapshot(); s['snaps'] = [r for r in s['snaps'] if r['d'] != sp['d']] + [sp]
-        print('snap', sp)
+        from trading_day import close_is_final, refuse_reason
+        if not close_is_final():
+            print('GUARD: no %s snap - %s' % (today(), refuse_reason()))
+        else:
+            sp = snapshot()
+            prev = [r for r in s['snaps'] if r['d'] < sp['d']]
+            last = max(prev, key=lambda r: r['d']) if prev else None
+            if last and last.get('egx') == sp['egx'] and last.get('egx_c') == sp['egx_c']:
+                print('GUARD: feed still shows %s numbers - it has not rolled to %s, no snap' % (last['d'], sp['d']))
+            else:
+                s['snaps'] = [r for r in s['snaps'] if r['d'] != sp['d']] + [sp]
+                print('snap', sp)
     evaluate(s); save(s)
 
 if __name__ == '__main__': main()
