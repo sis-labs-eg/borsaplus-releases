@@ -1,0 +1,135 @@
+[
+  {
+    "description": "owner creates the device document for their own phone",
+    "expectation": "ALLOW",
+    "request": {"auth": {"uid": "alice", "token": {}}, "method": "create",
+                "path": "/databases/(default)/documents/users/alice/devices/dev1"},
+    "resource": {"data": {"token": "cTESTTOKEN-0123456789abcdefghijklmnop", "platform": "android",
+                          "appVersion": "3.5", "lastSeen": "2026-12-02T00:00:00Z"}}
+  },
+  {
+    "description": "owner updates the token of their own device document",
+    "expectation": "ALLOW",
+    "request": {"auth": {"uid": "alice", "token": {}}, "method": "update",
+                "path": "/databases/(default)/documents/users/alice/devices/dev1"},
+    "resource": {"data": {"token": "cTESTTOKEN-rotated-0123456789abcdefghij", "platform": "android",
+                          "appVersion": "3.5", "lastSeen": "2026-12-02T01:00:00Z"}}
+  },
+  {
+    "description": "owner reads their own device document",
+    "expectation": "ALLOW",
+    "request": {"auth": {"uid": "alice", "token": {}}, "method": "get",
+                "path": "/databases/(default)/documents/users/alice/devices/dev1"}
+  },
+  {
+    "description": "owner deletes their own device document",
+    "expectation": "ALLOW",
+    "request": {"auth": {"uid": "alice", "token": {}}, "method": "delete",
+                "path": "/databases/(default)/documents/users/alice/devices/dev1"}
+  },
+  {
+    "description": "another signed-in user reads alice's device document",
+    "expectation": "DENY",
+    "request": {"auth": {"uid": "bob", "token": {}}, "method": "get",
+                "path": "/databases/(default)/documents/users/alice/devices/dev1"}
+  },
+  {
+    "description": "another signed-in user writes to alice's device document",
+    "expectation": "DENY",
+    "request": {"auth": {"uid": "bob", "token": {}}, "method": "update",
+                "path": "/databases/(default)/documents/users/alice/devices/dev1"},
+    "resource": {"data": {"token": "cBOBTOKEN-0123456789abcdefghijklmnopq", "platform": "android",
+                          "appVersion": "3.5", "lastSeen": "2026-12-02T01:00:00Z"}}
+  },
+  {
+    "description": "another signed-in user creates a device document inside alice's tree",
+    "expectation": "DENY",
+    "request": {"auth": {"uid": "bob", "token": {}}, "method": "create",
+                "path": "/databases/(default)/documents/users/alice/devices/dev9"},
+    "resource": {"data": {"token": "cBOBTOKEN-0123456789abcdefghijklmnopq", "platform": "android",
+                          "appVersion": "3.5", "lastSeen": "2026-12-02T01:00:00Z"}}
+  },
+  {
+    "description": "signed-out read of a device document",
+    "expectation": "DENY",
+    "request": {"method": "get",
+                "path": "/databases/(default)/documents/users/alice/devices/dev1"}
+  },
+  {
+    "description": "signed-out write of a device document",
+    "expectation": "DENY",
+    "request": {"method": "create",
+                "path": "/databases/(default)/documents/users/alice/devices/dev1"},
+    "resource": {"data": {"token": "cTESTTOKEN-0123456789abcdefghijklmnop", "platform": "android",
+                          "appVersion": "3.5", "lastSeen": "2026-12-02T00:00:00Z"}}
+  },
+  {
+    "description": "signed-out list of the device collection",
+    "expectation": "DENY",
+    "request": {"method": "list",
+                "path": "/databases/(default)/documents/users/alice/devices"}
+  },
+  {
+    "description": "owner writes a device document with a field the app never sends",
+    "expectation": "DENY",
+    "request": {"auth": {"uid": "alice", "token": {}}, "method": "create",
+                "path": "/databases/(default)/documents/users/alice/devices/dev2"},
+    "resource": {"data": {"token": "cTESTTOKEN-0123456789abcdefghijklmnop", "platform": "android",
+                          "appVersion": "3.5", "lastSeen": "2026-12-02T00:00:00Z",
+                          "admin": true}}
+  },
+  {
+    "description": "owner writes a device document with a too-short token",
+    "expectation": "DENY",
+    "request": {"auth": {"uid": "alice", "token": {}}, "method": "create",
+                "path": "/databases/(default)/documents/users/alice/devices/dev3"},
+    "resource": {"data": {"token": "short", "platform": "android",
+                          "appVersion": "3.5", "lastSeen": "2026-12-02T00:00:00Z"}}
+  },
+  {
+    "description": "owner reads their own profile document (unchanged rule)",
+    "expectation": "ALLOW",
+    "request": {"auth": {"uid": "alice", "token": {}}, "method": "get",
+                "path": "/databases/(default)/documents/users/alice"}
+  },
+  {
+    "description": "another user reads alice's profile document (unchanged rule)",
+    "expectation": "DENY",
+    "request": {"auth": {"uid": "bob", "token": {}}, "method": "get",
+                "path": "/databases/(default)/documents/users/alice"}
+  },
+  {
+    "description": "signed-out read of a notice (unchanged public read)",
+    "expectation": "ALLOW",
+    "request": {"method": "get", "path": "/databases/(default)/documents/notices/n1"}
+  },
+  {
+    "description": "signed-out write of a notice (unchanged: server only)",
+    "expectation": "DENY",
+    "request": {"method": "create", "path": "/databases/(default)/documents/notices/n1"},
+    "resource": {"data": {"title": "x"}}
+  },
+  {
+    "description": "signed-out read of public content (unchanged public read)",
+    "expectation": "ALLOW",
+    "request": {"method": "get", "path": "/databases/(default)/documents/content/index"}
+  },
+  {
+    "description": "signed-out read of the daily scan (unchanged public read)",
+    "expectation": "ALLOW",
+    "request": {"method": "get", "path": "/databases/(default)/documents/scan/latest"}
+  },
+  {
+    "description": "signed-out write of the daily scan (unchanged: server only)",
+    "expectation": "DENY",
+    "request": {"method": "update", "path": "/databases/(default)/documents/scan/latest"},
+    "resource": {"data": {"n": 1}}
+  },
+  {
+    "description": "signed-in user writes an unrelated collection (catch-all still denies)",
+    "expectation": "DENY",
+    "request": {"auth": {"uid": "alice", "token": {}}, "method": "create",
+                "path": "/databases/(default)/documents/devices/dev1"},
+    "resource": {"data": {"token": "cTESTTOKEN-0123456789abcdefghijklmnop"}}
+  }
+]

@@ -1,0 +1,48 @@
+name: ops
+# One runner for the project's server-side operations, authenticated with
+# Workload Identity Federation: GitHub mints an OIDC token, Google exchanges it
+# for an access token, and no service-account key is stored anywhere.
+#
+# Moved here from sis-labs-eg/borsaplus on 2026-12-03. The identity provider's
+# attribute condition trusts this repository only, so the copy in the source repo
+# could not authenticate any more (run 47065209308). Same service account, same
+# actions, no new secret and no widened permission.
+#
+# Trigger: change ops/request.json, or run it by hand. The result is committed
+# back to ops/out/result.json so every run leaves a readable record in the repo.
+on:
+  push:
+    branches: [main]      # a tag push ignores `paths`, so pin the branch too
+    paths:
+      - ops/request.json
+  workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write
+concurrency: ops
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        id: auth
+        with:
+          workload_identity_provider: projects/150771593693/locations/global/workloadIdentityPools/github/providers/github
+          service_account: firebase-adminsdk-fbsvc@borsa-plus-f0779.iam.gserviceaccount.com
+          token_format: access_token
+      - name: Run ops request
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+        run: |
+          mkdir -p ops/out
+          python3 ops/ops_run.py ops/request.json > ops/out/result.json
+          cat ops/out/result.json
+      - name: Record result in the repo
+        run: |
+          git config user.name "borsa-ops"
+          git config user.email "sis.support.eg@gmail.com"
+          git add ops/out/result.json
+          git diff --cached --quiet && echo "no change" || git commit -m "ops: record $(python3 -c 'import json;print(json.load(open("ops/out/result.json")).get("action"))')"
+          git push

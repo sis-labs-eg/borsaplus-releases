@@ -1,0 +1,43 @@
+// Deploy source for the ops runner (ops/request.json action rules-deploy).
+// This is the file that gets published to cloud.firestore; keep it in step with
+// sis-labs-eg/borsaplus/firestore.rules, which is no longer deployable from there.
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid && request.resource.size() < 200000;
+
+      /* One document per install: the FCM registration token that phone receives on.
+         Owner only in both directions, so no one can read another user's token.
+         Writes are limited to the four fields the app sends. */
+      match /devices/{device} {
+        allow read, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, update: if request.auth != null && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['token', 'platform', 'appVersion', 'lastSeen'])
+          && request.resource.data.token is string
+          && request.resource.data.token.size() > 20
+          && request.resource.data.token.size() < 4096
+          && request.resource.data.platform == 'android';
+      }
+    }
+    /* notices are read by every app; only the server jobs write them (admin SDK bypasses these rules) */
+    match /notices/{nid} {
+      allow read: if true;
+      allow write: if false;
+    }
+    /* public app content: read-only, written only by the server jobs (admin SDK bypasses these rules) */
+    match /scan/{sid} { allow read: if true; allow write: if false; }
+    match /session/{sid} { allow read: if true; allow write: if false; }
+    match /fund/{fid} { allow read: if true; allow write: if false; }
+    match /funds/{fid} { allow read: if true; allow write: if false; }
+    match /calls/{cid} { allow read: if true; allow write: if false; }
+    match /studies/{sid} { allow read: if true; allow write: if false; }
+    match /sharia/{sid} { allow read: if true; allow write: if false; }
+    match /content/{cid} { allow read: if true; allow write: if false; }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
