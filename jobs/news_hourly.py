@@ -20,6 +20,7 @@ Exit code 0 always unless a hard failure (no source reachable AND nothing to pos
 """
 import sys, os, re, json, html, subprocess, urllib.request, urllib.parse
 import email.utils, datetime, hashlib
+from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SEEN = os.path.join(HERE, "news_hourly_seen.json")
@@ -182,7 +183,12 @@ def almalnews():
         if not title or len(title) < 12 or not relevant(title):
             continue
         try:
-            when = datetime.datetime.fromisoformat(lastmod.strip().replace("Z", "+00:00"))
+            # almalnews stamps Cairo wall-clock time with a literal "Z": an article published 09:09
+            # Cairo shows lastmod 09:09:16Z. Reading that as UTC put every item 2 hours into the
+            # future (verified 2026-12-03: 22 stored notices all exactly +2h). Read it as Cairo
+            # local time, DST included, so `at` is the real UTC publish time.
+            naive = datetime.datetime.fromisoformat(lastmod.strip().replace("Z", ""))
+            when = naive.replace(tzinfo=ZoneInfo("Africa/Cairo"))
         except Exception:
             when = None
         out.append({"kind": "news", "sid": "nw-almal-" + aid, "title": title, "url": url, "date": "",
