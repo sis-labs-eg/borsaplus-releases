@@ -28,6 +28,7 @@ UTC = datetime.timezone.utc
 SCHED = {
     "calls/latest": {"hour": 14, "minute": 45, "days": {6, 0, 1, 2, 3}, "grace": 180},  # calls.yml, 16:45 Cairo in winter
     "scan/latest": {"hour": 13, "minute": 15, "days": {6, 0, 1, 2, 3}, "grace": 180},   # session-scan.yml, 15:15 Cairo in winter
+    "sharia/latest": {"hour": 8, "minute": 10, "days": {4}, "grace": 360},              # sharia-refresh.yml, Friday 10:10 Cairo weekly
 }
 
 
@@ -79,6 +80,14 @@ def _ts(v):
         return None
 
 
+def _cairo_date(v):
+    """sharia/latest carries its freshness as a date (asof), not a timestamp."""
+    try:
+        return datetime.datetime.strptime(str(v).strip(), "%Y-%m-%d").replace(tzinfo=TZ)
+    except Exception:
+        return None
+
+
 def _cairo_local(v):
     """calls.py writes its 'updated' as 'YYYY-MM-DD HH:MM' in Cairo wall-clock time."""
     try:
@@ -106,6 +115,11 @@ def doc_stamp(t, path):
         d = _cairo_local(v)
         if d:
             return d, "updated stringValue (Cairo local)"
+    v = (f.get("asof") or {}).get("stringValue")
+    if v:
+        d = _cairo_date(v)
+        if d:
+            return d, "asof stringValue (date, Cairo midnight)"
     js = (f.get("json") or {}).get("stringValue")
     if js:
         try:
@@ -116,6 +130,9 @@ def doc_stamp(t, path):
             d = _cairo_local(o.get(k))
             if d:
                 return d, "json." + k + " (Cairo local)"
+        d = _cairo_date(o.get("asof"))
+        if d:
+            return d, "json.asof (date, Cairo midnight)"
     return None, None
 
 

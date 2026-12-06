@@ -9,6 +9,11 @@ name: sharia-refresh
 # The browser reading itself stays with the app agent; this is the merge half.
 on:
   schedule:
+    # Weekly: the reading half runs in the cloud browser from the app agent's Friday 09:00 Cairo
+    # wake and commits jobs/sharia_input.json. This fire merges whatever is committed and fails
+    # loudly when the list has gone stale (see --max-age below).
+    - cron: '10 8 * * 5'
+    # Monthly full re-screen: the deeper pass over every source and the whole universe.
     - cron: '10 8 1 * *'
   workflow_dispatch:
 
@@ -33,9 +38,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install --quiet google-auth requests
-      - name: source freshness
-        working-directory: jobs
-        run: python sharia_refresh.py --check
       - name: merge a committed input file, when one exists
         working-directory: jobs
         run: |
@@ -44,3 +46,6 @@ jobs:
           else
             echo "no jobs/sharia_input.json committed: nothing to merge. The source reading needs the cloud browser."
           fi
+      - name: source freshness, fails the run when the list is stale
+        working-directory: jobs
+        run: python sharia_refresh.py --check --max-age 10

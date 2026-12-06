@@ -22,6 +22,9 @@ import json, sys, argparse, datetime
 
 URL = 'https://firestore.googleapis.com/v1/projects/borsa-plus-f0779/databases/(default)/documents/sharia/latest'
 V = {'ok': 'ok', 'no': 'no', 'wait': 'wait', 'hidden': 'hidden'}
+# Sources that are dead: their stored date never moves again, so a staleness gate must not
+# count them as "the list is old". They stay in the doc for the record, nothing else.
+DEAD = {'halalinv'}
 NAMES = {'kasheif': 'كاشف', 'noor': 'نور البورصة', 'egxbot': 'EGXBot (غير رسمي)', 'egx33': 'مؤشر الشريعة EGX33',
          'islamicly': 'إسلاميكلي', 'murakib': 'المراقب', 'halalinv': 'حلال إنفستفاي'}
 
@@ -38,6 +41,8 @@ def main():
     ap.add_argument('--from', dest='src', default='')
     ap.add_argument('--check', action='store_true')
     ap.add_argument('--dry', action='store_true')
+    ap.add_argument('--max-age', type=int, default=0,
+                    help='with --check: exit 3 when a live source or the doc is older than this many days')
     a = ap.parse_args()
     sys.path.insert(0, '/downloads/egx11')
     from fcm_tok import token, call
@@ -47,13 +52,27 @@ def main():
 
     if a.check:
         today = datetime.date.today()
+        worst = 0
         for s in srcs:
             try:
                 age = (today - datetime.date.fromisoformat(s.get('date', ''))).days
             except Exception:
                 age = -1
-            print('%-10s %-28s date=%s age=%sd' % (s.get('id'), s.get('name'), s.get('date'), age))
-        print('stocks', len(stocks), 'asof', doc.get('asof'))
+            dead = s.get('id') in DEAD
+            print('%-10s %-28s date=%s age=%sd%s' % (s.get('id'), s.get('name'), s.get('date'), age,
+                                                     '  (dead source, not counted)' if dead else ''))
+            if not dead:
+                worst = max(worst, age)
+        try:
+            doc_age = (today - datetime.date.fromisoformat(doc.get('asof') or '')).days
+        except Exception:
+            doc_age = -1
+        print('stocks', len(stocks), 'asof', doc.get('asof'),
+              '| oldest live source %dd, doc %dd' % (worst, doc_age))
+        if a.max_age and (worst > a.max_age or doc_age > a.max_age):
+            print('STALE: older than %dd (oldest live source %dd, doc %dd) - the browser read did not land'
+                  % (a.max_age, worst, doc_age))
+            sys.exit(3)
         return
 
     if not a.src:
