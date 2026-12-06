@@ -28,7 +28,9 @@ UTC = datetime.timezone.utc
 SCHED = {
     "calls/latest": {"hour": 14, "minute": 45, "days": {6, 0, 1, 2, 3}, "grace": 180},  # calls.yml, 16:45 Cairo in winter
     "scan/latest": {"hour": 13, "minute": 15, "days": {6, 0, 1, 2, 3}, "grace": 180},   # session-scan.yml, 15:15 Cairo in winter
-    "sharia/latest": {"hour": 8, "minute": 10, "days": {4}, "grace": 360},              # sharia-refresh.yml, Friday 10:10 Cairo weekly
+    # The weekly slot only starts counting once the weekly schedule exists: `since` is the first
+    # Friday it actually ran, so an older Friday never reads as a missed run.
+    "sharia/latest": {"hour": 8, "minute": 10, "days": {4}, "grace": 360, "since": "2026-12-11"},  # sharia-refresh.yml, Friday 10:10 Cairo weekly
 }
 
 
@@ -136,13 +138,19 @@ def doc_stamp(t, path):
     return None, None
 
 
-def last_scheduled(hour, minute, days, now_utc):
-    """The most recent scheduled run time at or before now."""
+def last_scheduled(hour, minute, days, now_utc, since=None):
+    """The most recent scheduled run time at or before now, ignoring slots before `since`."""
+    floor = None
+    if since:
+        try:
+            floor = datetime.datetime.fromisoformat(since).replace(tzinfo=TZ).astimezone(UTC)
+        except Exception:
+            floor = None
     for back in range(0, 14):
         d = (now_utc - datetime.timedelta(days=back)).astimezone(UTC)
         if d.weekday() in days:
             cand = d.replace(hour=hour, minute=minute, second=0, microsecond=0)
-            if cand <= now_utc:
+            if cand <= now_utc and (floor is None or cand >= floor):
                 return cand
     return None
 
@@ -152,7 +160,10 @@ def freshness(t, path, now_utc, checked):
     cfg = SCHED[path]
     key = path.split("/")[0]
     stamp, how = doc_stamp(t, path)
-    last = last_scheduled(cfg["hour"], cfg["minute"], cfg["days"], now_utc)
+    # A date-only stamp (sharia/latest's asof) sits at Cairo midnight, always before that day's
+    # slot, so it is compared by calendar day, not by instant.
+    date_only = bool(how) and "date" in how
+    last = last_scheduled(cfg["hour"], cfg["minute"], cfg["days"], now_utc, cfg.get("since"))
     due = (last + datetime.timedelta(minutes=cfg["grace"])) if last else None
     checked[key + "_last_write"] = iso(stamp) if stamp else None
     checked[key + "_write_from"] = how
@@ -162,8 +173,12 @@ def freshness(t, path, now_utc, checked):
         if due and now_utc >= due:
             return "%s has no readable timestamp (a run was due at %s)" % (path, iso(last))
         return None
-    if due and now_utc >= due and stamp < last:
-        return "%s stale: last write %s, the run at %s never landed" % (path, iso(stamp), iso(last))
+    if due and now_utc >= due:
+        if date_only:
+            if stamp.astimezone(TZ).date() < last.astimezone(TZ).date():
+                return "%s stale: last write %s, the run at %s never landed" % (path, iso(stamp), iso(last))
+        elif stamp < last:
+            return "%s stale: last write %s, the run at %s never landed" % (path, iso(stamp), iso(last))
     return None
 
 
