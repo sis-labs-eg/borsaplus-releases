@@ -30,7 +30,7 @@ SCHED = {
     "scan/latest": {"hour": 13, "minute": 15, "days": {6, 0, 1, 2, 3}, "grace": 180},   # session-scan.yml, 15:15 Cairo in winter
     # The weekly slot only starts counting once the weekly schedule exists: `since` is the first
     # Friday it actually ran, so an older Friday never reads as a missed run.
-    "sharia/latest": {"hour": 8, "minute": 10, "days": {4}, "grace": 360, "since": "2026-12-11"},  # sharia-refresh.yml, Friday 10:10 Cairo weekly
+    "sharia/latest": {"hour": 8, "minute": 10, "days": {0, 4}, "grace": 360, "since": "2026-12-11"},  # sharia-refresh.yml, Monday + Friday 10:10 Cairo
 }
 
 
@@ -117,6 +117,11 @@ def doc_stamp(t, path):
         d = _cairo_local(v)
         if d:
             return d, "updated stringValue (Cairo local)"
+    v = (f.get("read") or {}).get("stringValue")
+    if v:
+        d = _cairo_date(v)
+        if d:
+            return d, "read stringValue (date, Cairo midnight)"
     v = (f.get("asof") or {}).get("stringValue")
     if v:
         d = _cairo_date(v)
@@ -132,6 +137,9 @@ def doc_stamp(t, path):
             d = _cairo_local(o.get(k))
             if d:
                 return d, "json." + k + " (Cairo local)"
+        d = _cairo_date(o.get("read"))
+        if d:
+            return d, "json.read (date, Cairo midnight)"
         d = _cairo_date(o.get("asof"))
         if d:
             return d, "json.asof (date, Cairo midnight)"

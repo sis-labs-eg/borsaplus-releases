@@ -67,11 +67,23 @@ def main():
             doc_age = (today - datetime.date.fromisoformat(doc.get('asof') or '')).days
         except Exception:
             doc_age = -1
+        try:
+            read_age = (today - datetime.date.fromisoformat(doc.get('read') or '')).days
+        except Exception:
+            read_age = -1
         print('stocks', len(stocks), 'asof', doc.get('asof'),
-              '| oldest live source %dd, doc %dd' % (worst, doc_age))
-        if a.max_age and (worst > a.max_age or doc_age > a.max_age):
-            print('STALE: older than %dd (oldest live source %dd, doc %dd) - the browser read did not land'
-                  % (a.max_age, worst, doc_age))
+              '| oldest live source %dd, asof %dd, last read %s (%s)'
+              % (worst, doc_age, doc.get('read') or 'never', ('%dd' % read_age) if read_age >= 0 else 'n/a'))
+        # The gate asks "did the scheduled read run", not "did a source publish": a source can sit
+        # on the same list for weeks while the read itself keeps landing every Monday and Friday.
+        # Until a read carries its own `read` stamp, fall back to asof so an older doc still gates.
+        if read_age >= 0:
+            gate_age, gate_name = read_age, 'last read %s' % doc.get('read')
+        else:
+            gate_age, gate_name = doc_age, 'asof %s (no read stamp yet)' % doc.get('asof')
+        if a.max_age and (gate_age < 0 or gate_age > a.max_age):
+            print('STALE: %s is %s old - older than %dd'
+                  % (gate_name, ('%dd' % gate_age) if gate_age >= 0 else '?', a.max_age))
             sys.exit(3)
         return
 
@@ -82,6 +94,7 @@ def main():
     date = str(data.get('date') or '').strip()
     verdicts = data.get('verdicts') or {}
     purif = data.get('purif') or {}
+    read = str(data.get('read') or '').strip()   # when the browser read this list, YYYY-MM-DD
     if src not in NAMES:
         raise SystemExit('unknown source %r (known: %s)' % (src, ','.join(NAMES)))
     if not date:
@@ -115,13 +128,21 @@ def main():
     if not hit:
         srcs.append({'id': src, 'name': NAMES[src], 'kind': 'screen', 'date': date, 'note': ''})
     doc['asof'] = max([s.get('date', '') for s in srcs] + [doc.get('asof') or ''])
+    # read = when the reading itself ran, carried by the input file. asof only moves when a source
+    # publishes something new, so freshness is judged on read: a Monday where nothing changed keeps
+    # asof at the old date and moves read forward. A merge of an old file never invents a read.
+    if read:
+        doc['read'] = max([doc.get('read') or '', read])
     js = json.dumps(doc, ensure_ascii=False, separators=(',', ':'))
     print('%s %s: changed %d, unchanged %d, codes not in the universe %d' % (src, date, changed, same, unknown))
-    print('stocks', len(stocks), 'asof', doc['asof'], 'bytes', len(js.encode()))
+    print('stocks', len(stocks), 'asof', doc['asof'], 'read', doc.get('read') or '(not recorded)', 'bytes', len(js.encode()))
     if a.dry:
         print('dry run, not uploaded')
         return
-    r = call('PATCH', URL, {'fields': {'asof': {'stringValue': doc['asof']}, 'json': {'stringValue': js}}}, tok=token())
+    fields = {'asof': {'stringValue': doc['asof']}, 'json': {'stringValue': js}}
+    if doc.get('read'):   # top-level too, so the watchdog reads the read stamp without parsing json
+        fields['read'] = {'stringValue': doc['read']}
+    r = call('PATCH', URL, {'fields': fields}, tok=token())
     print('firestore:', 'ok' if 'name' in r else r)
 
 

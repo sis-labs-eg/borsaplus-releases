@@ -9,9 +9,10 @@ name: sharia-refresh
 # The browser reading itself stays with the app agent; this is the merge half.
 on:
   schedule:
-    # Weekly: the reading half runs in the cloud browser from the app agent's Friday 09:00 Cairo
-    # wake and commits jobs/sharia_input.json. This fire merges whatever is committed and fails
+    # Twice a week: the reading half runs in the cloud browser from the app agent's Monday and
+    # Friday 09:00 Cairo wakes and commits jobs/sharia_input.json. This fire merges whatever is committed and fails
     # loudly when the list has gone stale (see --max-age below).
+    - cron: '10 8 * * 1'
     - cron: '10 8 * * 5'
     # Monthly full re-screen: the deeper pass over every source and the whole universe.
     - cron: '10 8 1 * *'
@@ -48,4 +49,4 @@ jobs:
           fi
       - name: source freshness, fails the run when the list is stale
         working-directory: jobs
-        run: python sharia_refresh.py --check --max-age 10
+        run: python sharia_refresh.py --check --max-age 4
