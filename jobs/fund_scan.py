@@ -6,15 +6,33 @@ import re,sys,json,time,os,html,urllib.request,datetime
 UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
 D=os.path.dirname(os.path.abspath(__file__)); C=os.path.join(D,'fundcache'); os.makedirs(C,exist_ok=True)
 args=sys.argv[1:]
-BLOCKED=[0]
+DELAY=1.0
+if '--delay' in args:
+    DELAY=float(args[args.index('--delay')+1])
+BLOCKED=[0]      # total throttled/blocked responses this run
+CONSEC=[0]       # consecutive blocks with no successful request in between
+ABORT=[False]    # the source stopped answering entirely
+MAX_CONSEC=10    # give up only when it stops answering at all, not on the first 429
 def get(url,tries=3):
-    if BLOCKED[0]>=3: return None
+    if ABORT[0]: return None
     for i in range(tries):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":UA}),timeout=25).read().decode('utf8','ignore')
+            h=urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":UA}),timeout=25).read().decode('utf8','ignore')
+            CONSEC[0]=0
+            return h
         except urllib.error.HTTPError as e:
             if e.code==404: return None
-            if e.code in (403,429): BLOCKED[0]+=1; print('blocked',e.code,url,flush=True); return None
+            if e.code in (403,429):
+                BLOCKED[0]+=1; CONSEC[0]+=1; print('blocked',e.code,url,flush=True)
+                if '--stop-on-block' in args:
+                    print('aborting at first block, nothing written',flush=True); sys.exit(4)
+                if CONSEC[0]>=MAX_CONSEC:
+                    ABORT[0]=True
+                    print('source stopped answering: %d blocks in a row - finishing with what we have'%CONSEC[0],flush=True)
+                    return None
+                # back off, then move on to the next page/stock instead of dropping the whole run
+                back=min(30*CONSEC[0],120); print('backoff %ds'%back,flush=True); time.sleep(back)
+                return None
             time.sleep(3*(i+1))
         except Exception: time.sleep(3*(i+1))
     return None
@@ -23,7 +41,7 @@ def page(code,sub):
     if os.path.exists(f) and '--fresh' not in args and time.time()-os.path.getmtime(f)<86400*3:
         return open(f,encoding='utf8').read()
     if '--cache-only' in args: return None
-    h=get(f"https://stockanalysis.com/quote/egx/{code}/{sub}"); time.sleep(1.0)
+    h=get(f"https://stockanalysis.com/quote/egx/{code}/{sub}"); time.sleep(DELAY)
     if h: open(f,'w',encoding='utf8').write(h)
     return h
 def series(h,key):
@@ -99,6 +117,15 @@ def main():
     if not sa: print("FAIL: symbol list empty"); sys.exit(2)
     sa=[s.upper() for s in sa]
     if '--only' in args: sa=args[args.index('--only')+1].split(',')
+    # stocks whose fundamentals were not refreshed last time go first, so a limit late in the run
+    # cannot starve the same stocks twice in a row
+    last={}
+    try: last=json.load(open(os.path.join(D,'fund_scan_last.json'),encoding='utf8'))
+    except Exception: last={}
+    if '--only' not in args:
+        stale=[s for s in sa if not last.get(s)]
+        sa=stale+sorted([s for s in sa if last.get(s)],key=lambda s:last.get(s))
+        print('stale first:',len(stale),'never refreshed, of',len(sa),flush=True)
     if '--stats-only' in args:
         n=0
         for s in sa:
@@ -111,7 +138,10 @@ def main():
         except Exception as e: print("err",s,e); r=None
         if r: out[s]=r
         if n%25==0: print(n,len(sa),s,int(time.time()-t0),'s',flush=True)
-    partial='--only' in args
+    # a run that ended early (blocks, abort) must merge into what is published, never replace it
+    complete=(len(out)>=len(sa)) and not ABORT[0]
+    partial=('--only' in args) or not complete
+    if not complete: print('incomplete sweep: %d of %d stocks - merging into published records'%(len(out),len(sa)),flush=True)
     path=os.path.join(D,'fund_latest.json')
     if partial:
         # --only refreshes a handful of stocks: merge into what is already published instead of
@@ -127,9 +157,13 @@ def main():
     else:
         payload={"asof":datetime.date.today().isoformat(),"src":"stockanalysis.com (S&P Global Market Intelligence)","n":len(out),"d":out}
     js=json.dumps(payload,ensure_ascii=False,separators=(',',':'))
+    today=datetime.date.today().isoformat()
+    for s in out: last[s]=today
+    try: json.dump(last,open(os.path.join(D,'fund_scan_last.json'),'w',encoding='utf8'))
+    except Exception as e: print('last-fetch state not saved',e,flush=True)
     print("stocks",len(out),"docs",len(payload.get('d') or {}),"partial" if partial else "full","bytes",len(js.encode()))
     open(path,'w',encoding='utf8').write(js)
-    if not partial and len(out)<150: print("FAIL: too few stocks"); sys.exit(3)
+    if complete and len(out)<150: print("FAIL: too few stocks"); sys.exit(3)
     if '--no-upload' in args: return
     from fcm_tok import token,call
     fields={"asof":{"stringValue":payload["asof"]},"json":{"stringValue":js}}
