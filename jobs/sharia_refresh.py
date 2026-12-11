@@ -24,7 +24,9 @@ URL = 'https://firestore.googleapis.com/v1/projects/borsa-plus-f0779/databases/(
 V = {'ok': 'ok', 'no': 'no', 'wait': 'wait', 'hidden': 'hidden'}
 # Sources that are dead: their stored date never moves again, so a staleness gate must not
 # count them as "the list is old". They stay in the doc for the record, nothing else.
-DEAD = {'halalinv'}
+DEAD = {'halalinv', 'murakib'}
+# murakib.com: the domain is now a parked for-sale page (checked 2026-12-11), so the list can never move again.
+# Its last known list stays in the doc as history, and it no longer counts as a live source in the gate.
 NAMES = {'kasheif': 'كاشف', 'noor': 'نور البورصة', 'egxbot': 'EGXBot (غير رسمي)', 'egx33': 'مؤشر الشريعة EGX33',
          'islamicly': 'إسلاميكلي', 'murakib': 'المراقب', 'halalinv': 'حلال إنفستفاي'}
 
