@@ -32,35 +32,6 @@ def strip_tags(s):
     return re.sub(r'\s+', ' ', html.unescape(s)).strip()
 
 
-
-def load_seen():
-    """Handled disclosures. CI runners start with an empty disk, so Firestore first, file second."""
-    try:
-        import state as _state
-        s = _state.get('earnings_seen')
-        if s:
-            return s
-    except Exception as e:
-        print('state read failed:', str(e)[:80])
-    try:
-        return json.load(open(SEEN, encoding='utf-8'))
-    except Exception:
-        return {}
-
-
-def save_seen(seen):
-    try:
-        json.dump(seen, open(SEEN, 'w', encoding='utf-8'), ensure_ascii=False)
-    except Exception:
-        pass
-    try:
-        import state as _state
-        if not _state.put('earnings_seen', seen):
-            print('STATE WRITE FAILED - earnings_seen did not persist')
-    except Exception as e:
-        print('state write failed:', str(e)[:80])
-
-
 def disclosures():
     out = []
     for page in ('https://numbstr.com/disclosures/company', 'https://numbstr.com/disclosures/general'):
@@ -85,7 +56,11 @@ def main():
     dry = '--dry' in sys.argv
     days = int(sys.argv[sys.argv.index('--days') + 1]) if '--days' in sys.argv else 7
     mx = int(sys.argv[sys.argv.index('--max') + 1]) if '--max' in sys.argv else 6
-    seen = load_seen()
+    seen = {}
+    try:
+        seen = json.load(open(SEEN, encoding='utf-8'))
+    except Exception:
+        pass
 
     cutoff = datetime.datetime.now() - datetime.timedelta(days=days)
     codes, picked = [], []
@@ -134,19 +109,19 @@ def main():
     print('fund_extras:', (r2.stdout or r2.stderr).strip().splitlines()[-1][:200])
 
     # say honestly which tickers the source had nothing for
+    got, empty = [], []
     try:
         F = json.load(open(os.path.join(HERE, 'fund_latest.json'), encoding='utf8'))
-        got, empty = [], []
         for code in todo:
-            t = ((F.get('d') or {}).get(code) or {}).get('t') or {}
-            (got if (t.get('pe') or t.get('eps') or t.get('ni')) else empty).append(code)
+            rec = ((F.get('d') or {}).get(code) or {})
+            (got if (rec.get('rev') or rec.get('ni') or rec.get('eps') or rec.get('fy')) else empty).append(code)
         print('with data:', ','.join(got) or '-', '| no data from source:', ','.join(empty) or '-')
     except Exception as e:
         print('verify skipped', str(e)[:60])
     for code, it in picked:
         seen[it['id']] = code
-    save_seen(seen)
-    print('refreshed:', ','.join(todo))
+    json.dump(seen, open(SEEN, 'w', encoding='utf-8'), ensure_ascii=False)
+    print('refreshed:', ','.join(got) or '-')
     return 0
 
 
