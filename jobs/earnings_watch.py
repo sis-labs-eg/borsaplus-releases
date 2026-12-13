@@ -32,6 +32,35 @@ def strip_tags(s):
     return re.sub(r'\s+', ' ', html.unescape(s)).strip()
 
 
+
+def load_seen():
+    """Handled disclosures. CI runners start with an empty disk, so Firestore first, file second."""
+    try:
+        import state as _state
+        s = _state.get('earnings_seen')
+        if s:
+            return s
+    except Exception as e:
+        print('state read failed:', str(e)[:80])
+    try:
+        return json.load(open(SEEN, encoding='utf-8'))
+    except Exception:
+        return {}
+
+
+def save_seen(seen):
+    try:
+        json.dump(seen, open(SEEN, 'w', encoding='utf-8'), ensure_ascii=False)
+    except Exception:
+        pass
+    try:
+        import state as _state
+        if not _state.put('earnings_seen', seen):
+            print('STATE WRITE FAILED - earnings_seen did not persist')
+    except Exception as e:
+        print('state write failed:', str(e)[:80])
+
+
 def disclosures():
     out = []
     for page in ('https://numbstr.com/disclosures/company', 'https://numbstr.com/disclosures/general'):
@@ -56,11 +85,7 @@ def main():
     dry = '--dry' in sys.argv
     days = int(sys.argv[sys.argv.index('--days') + 1]) if '--days' in sys.argv else 7
     mx = int(sys.argv[sys.argv.index('--max') + 1]) if '--max' in sys.argv else 6
-    seen = {}
-    try:
-        seen = json.load(open(SEEN, encoding='utf-8'))
-    except Exception:
-        pass
+    seen = load_seen()
 
     cutoff = datetime.datetime.now() - datetime.timedelta(days=days)
     codes, picked = [], []
@@ -120,7 +145,7 @@ def main():
         print('verify skipped', str(e)[:60])
     for code, it in picked:
         seen[it['id']] = code
-    json.dump(seen, open(SEEN, 'w', encoding='utf-8'), ensure_ascii=False)
+    save_seen(seen)
     print('refreshed:', ','.join(got) or '-')
     return 0
 
