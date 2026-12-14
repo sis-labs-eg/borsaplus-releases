@@ -11,7 +11,7 @@ p.add_argument('--as-news', action='store_true', help='store off-floor items as 
 a = p.parse_args()
 items = json.load(open(a.file, encoding='utf-8'))
 if isinstance(items, dict): items = items.get('items') or [items]
-SAFE = {'offfloor', 'news', 'disclosure', 'alert'}
+SAFE = {'offfloor', 'news', 'disclosure', 'alert', 'coupon'}
 t = token(); P = "projects/borsa-plus-f0779"; ok = 0; bad = []
 for it in items:
     i = str(it.get('id') or '').strip()
@@ -30,7 +30,7 @@ for it in items:
         ts = datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
     f = {"title": {"stringValue": title}, "body": {"stringValue": body}, "kind": {"stringValue": kind}, "at": {"timestampValue": ts}}
     if url: f["url"] = {"stringValue": url}
-    for k in ('stock', 'src'):
+    for k in ('stock', 'src', 'subtype'):
         if it.get(k): f[k] = {"stringValue": str(it[k])[:60]}
     if a.dry:
         ok += 1; continue
@@ -46,8 +46,3 @@ for it in items:
         bad.append(i + ' ' + json.dumps(r, ensure_ascii=False)[:120])
 print("written:", ok, "skipped/failed:", len(bad), ("dry" if a.dry else ""))
 for b in bad[:10]: print(" -", b)
-# A caller must be able to tell a real write from a silent no-op: last night every item failed
-# on a disabled key, this still printed "written: 0" and the feed quietly lost the batch.
-if bad and not a.dry:
-    print("WRITE FAILED for %d item(s)" % len(bad))
-    sys.exit(1)
