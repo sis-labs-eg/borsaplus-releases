@@ -34,6 +34,17 @@ SCHED = {
 }
 
 
+APP = "https://firestore.googleapis.com/v1/projects/borsa-plus-5827a/databases/(default)/documents/"
+# The phone reads borsa-plus-5827a only. The producers write f0779 and mirror.py carries each doc
+# across, so these two documents are the app's whole view of the world: if the mirror stops, the
+# app keeps showing yesterday's data and nothing else complains.
+APP_DOCS = {"pub_live": 6.0, "pub_daily": 6.0}      # name -> hours before it is worth a warning
+# The two fires whose output the phone must have the same afternoon (UTC), with the grace that
+# covers GitHub delivering a scheduled run late (it routinely runs them 1-2 hours behind).
+CRITICAL = [("session-scan", "scan/latest", 13, 15), ("session-docs", "session/latest", 14, 32)]
+CRITICAL_GRACE = 120
+
+
 def iso(dt):
     return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -190,6 +201,51 @@ def freshness(t, path, now_utc, checked):
     return None
 
 
+def app_stamp(t, name):
+    """The updateTime of one of the app's aggregate docs, or (None, http error)."""
+    r = call("GET", APP + "docs/" + name, tok=t)
+    if "_http" in r:
+        return None, r["_http"]
+    return _ts(r.get("updateTime") or ""), None
+
+
+def app_copy_fresh(t, now_utc, checked):
+    """Warnings when the phone's copy of a section is older than it should ever be."""
+    out = []
+    for name, limit_h in APP_DOCS.items():
+        stamp, err = app_stamp(t, name)
+        key = "app_" + name
+        age = round((now_utc - stamp).total_seconds() / 3600.0, 1) if stamp else None
+        checked[key + "_write"] = iso(stamp) if stamp else None
+        checked[key + "_age_hours"] = age
+        if err:
+            out.append("the app copy docs/%s could not be read (HTTP %s)" % (name, err))
+        elif stamp is None:
+            out.append("the app copy docs/%s has no readable updateTime" % name)
+        elif age is not None and age > limit_h:
+            out.append("the app copy docs/%s is %.1fh old: the mirror has not carried a fresh copy"
+                       % (name, age))
+    return out
+
+
+def critical_fires(t, now_utc, cairo, checked):
+    """One clear line per afternoon fire that never landed on a trading day."""
+    if cairo.weekday() not in (6, 0, 1, 2, 3):
+        return []
+    out = []
+    for label, path, hour, minute in CRITICAL:
+        slot = now_utc.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        checked["fire_%s_expected" % label.replace("-", "_")] = iso(slot)
+        if now_utc < slot + datetime.timedelta(minutes=CRITICAL_GRACE):
+            continue
+        stamp, how = doc_stamp(t, path)
+        checked["fire_%s_write" % label.replace("-", "_")] = iso(stamp) if stamp else None
+        if stamp is None or stamp < slot:
+            out.append("the %s run (expected %s UTC) has not written %s yet"
+                       % (label, slot.strftime("%H:%M"), path))
+    return out
+
+
 def main():
     t = token()
     n = datetime.datetime.now(UTC)
@@ -225,6 +281,12 @@ def main():
         if p:
             problems.append(p)
 
+    # --- warnings, not failures: the app's copies and the two fires the afternoon depends on.
+    # They are printed as GitHub annotations so a run page shows them without an email per event.
+    warns = app_copy_fresh(t, n, checked) + critical_fires(t, n, cairo, checked)
+    for w in warns:
+        print("::warning::" + w)
+
     topic = os.environ.get("BP_ALERT_TOPIC", "").strip()
     push_on = os.environ.get("BP_ALERT_PUSH", "").strip() == "1" and bool(topic)
     if pushes and push_on:
@@ -234,8 +296,9 @@ def main():
     elif pushes:
         print("push skipped (disabled): " + " | ".join(p[0] for p in pushes[:2]))
 
-    msg = "; ".join(problems) if problems else "ok"
-    alert(t, "fail" if problems else "ok", msg, checked)
+    parts = list(problems) + ["WARN: " + w for w in warns]
+    msg = "; ".join(parts) if parts else "ok"
+    alert(t, "fail" if problems else ("warn" if warns else "ok"), msg, checked)
     print(("FAIL " if problems else "OK ") + msg)
     print(json.dumps(checked, ensure_ascii=False))
     return 1 if problems else 0
