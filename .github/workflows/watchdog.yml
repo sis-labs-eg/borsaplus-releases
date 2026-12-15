@@ -33,4 +33,4 @@ jobs:
       - name: mirror into the app project (borsa-plus-5827a)
         if: always()
         working-directory: jobs
-        run: python mirror.py
+        run: python mirror.py || echo "::warning::mirror did not finish; the app keeps its last copy"

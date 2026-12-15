@@ -39,4 +39,4 @@ jobs:
       # cron that GitHub has never fired for this repo.
       - name: mirror into the app project (borsa-plus-5827a)
         working-directory: jobs
-        run: python mirror.py
+        run: python mirror.py || echo "::warning::mirror did not finish; the app keeps its last copy"
