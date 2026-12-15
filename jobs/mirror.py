@@ -95,7 +95,7 @@ def refresh_funds(tok):
     doc = funds_get(tok)
     if not doc:
         return "no funds doc"
-    stale = [f for f in doc.get("funds", []) if f.get("s") in ("CEX", "CTI", "CMS")
+    stale = [f for f in doc.get("funds", []) if f.get("s") in ("CEX", "CTI", "CMS", "EGX30ETF")
              and (f.get("d") or "") < now.strftime("%Y-%m-%d")]
     if not stale:
         return "already current"
