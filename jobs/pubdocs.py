@@ -56,7 +56,7 @@ def notices(tok):
     r = call("GET", "%s/notices%s" % (DST, q), tok=tok)
     if "_http" in r:
         problems.append("read notices: %s" % r["_http"])
-        return []
+        return None
     out = []
     for d in r.get("documents") or []:
         f = d.get("fields") or {}
@@ -108,17 +108,29 @@ def main(tok=None, dry=False):
     c_port = doc_json(tok, "content/portfolio")
     c_off = doc_json(tok, "content/offfloor")
 
-    live = {"v": v, "at": stamp, "session": session, "notices": nw}
+    live = {"v": v, "at": stamp, "session": session, "notices": nw or []}
     daily = {"v": v, "at": stamp, "scan": scan, "sharia": sharia, "studies": studies,
              "funds": funds, "calls": calls,
              "content": {"index": c_index, "portfolio": c_port, "offfloor": c_off}}
 
-    out = {"at": stamp, "notices": len(nw)}
+    out = {"at": stamp, "notices": len(nw or [])}
+    # never publish a partial aggregate over a good one: the app would lose a section (and an
+    # empty notices list would blank the news drawer on a fresh install), so a failed read
+    # leaves the previous document in place and only turns the run red
+    skip = {}
+    if session is None or nw is None:
+        skip["pub_live"] = "session" if session is None else "notices"
+    for k in ("scan", "sharia", "studies"):
+        if daily.get(k) is None:
+            skip["pub_daily"] = k
     for name, obj, need in (("pub_live", live, ("session", "notices")),
                             ("pub_daily", daily, ("scan", "sharia", "studies"))):
+        if name in skip:
+            problems.append("%s skipped, missing %s" % (name, skip[name]))
+            out[name] = "skipped"
+            continue
         missing = [k for k in need if obj.get(k) is None]
         if missing:
-            # never publish a partial aggregate over a good one: the app would lose a section
             problems.append("%s skipped, missing %s" % (name, ",".join(missing)))
             out[name] = "skipped"
             continue
