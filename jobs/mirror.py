@@ -17,7 +17,8 @@ import fund_nav
 
 SRC = "https://firestore.googleapis.com/v1/projects/borsa-plus-f0779/databases/(default)/documents"
 DST = "https://firestore.googleapis.com/v1/projects/borsa-plus-5827a/databases/(default)/documents"
-DOCS = ["session/latest", "scan/latest", "funds/latest", "fund/latest", "sharia/latest", "calls/latest"]
+DOCS = ["session/latest", "scan/latest", "funds/latest", "fund/latest", "sharia/latest", "calls/latest",
+        "studies/latest", "content/offfloor", "content/portfolio", "content/index"]
 NOTICE_N = 25
 problems = []
 
