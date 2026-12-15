@@ -13,6 +13,7 @@ import datetime
 import urllib.request
 
 URL = "https://snduk.com/eg/page/mutual-funds-prices-today?lang=ar"
+ETF_URL = "https://stockanalysis.com/quote/egx/EGX30ETF/"
 UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/120 Safari/537.36")
 MONTHS = {"يناير": 1, "فبراير": 2, "مارس": 3, "أبريل": 4, "ابريل": 4, "مايو": 5,
@@ -25,10 +26,12 @@ FUNDS = {
     "CMS": "صندوق مصر شريعة إكويتي",
 }
 AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+MON3 = {"Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+        "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12}
 
 
-def fetch():
-    req = urllib.request.Request(URL, headers={"User-Agent": UA})
+def fetch(url=URL):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
     return urllib.request.urlopen(req, timeout=40).read().decode("utf8", "ignore")
 
 
@@ -61,6 +64,20 @@ def prices(text):
     return out
 
 
+def etf_price():
+    """EGX30ETF is a listed fund, not a mutual fund: snduk has no price for it.
+    stockanalysis.com quotes it (the same source fund_scan.py already uses)."""
+    t = plain(fetch(ETF_URL))
+    m = re.search(r"\|([0-9][0-9,]*\.[0-9]+)\|[^|]*\|At close: ([A-Z][a-z]{2}) (\d{1,2}), (\d{4})\|", t)
+    if not m:
+        return None
+    price, mon, day, year = m.groups()
+    if mon not in MON3:
+        return None
+    return {"c": float(price.replace(",", "")),
+            "d": "%s-%02d-%02d" % (year, MON3[mon], int(day))}
+
+
 def refresh(tok, get_doc, put_doc, log=print):
     """get_doc() -> parsed funds json or None; put_doc(json) -> True on success."""
     doc = get_doc()
@@ -68,6 +85,12 @@ def refresh(tok, get_doc, put_doc, log=print):
         return "no funds doc"
     text = plain(fetch())
     found = prices(text)
+    try:
+        etf = etf_price()
+        if etf:
+            found["EGX30ETF"] = etf
+    except Exception as e:
+        log("etf price unavailable: %s" % e)
     changed = []
     for f in doc.get("funds", []):
         p = found.get(f.get("s"))
