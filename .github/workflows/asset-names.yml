@@ -1,14 +1,16 @@
 name: asset-names
-
-# Keeps release asset names exact. The browser uploader prefixes files with a
-# counter, so assets are re-published here with the names the download links use:
-# borsaplus-<version>.apk and borsaplus-latest.apk (stable across releases).
+# Keeps the release asset names exact so the stable download link never breaks.
+# Fires when a release is published (the browser uploader prefixes files with a counter),
+# waits for the apk to appear, then re-publishes it as borsaplus-<version>.apk and
+# borsaplus-latest.apk. workflow_dispatch takes a tag, for repairing an older release.
 on:
-  push:
-    branches: [main]   # a tag push (e.g. v3.5) has no ops/asset-fix.json change; without this it ran and failed
-    paths:
-      - ops/asset-fix.json
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: release tag to repair (for example v3.12)
+        required: true
 
 permissions:
   contents: write
@@ -17,40 +19,31 @@ jobs:
   fix:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - name: Rename assets on the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: sis-labs-eg/borsaplus-releases
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
-          tag=$(jq -r .tag ops/asset-fix.json)
-          src=$(jq -r .from ops/asset-fix.json)
-          mapfile -t names < <(jq -r '.names[]' ops/asset-fix.json)
-          echo "release $tag, source asset $src, target names: ${names[*]}"
-
-          gh release view "$tag" --repo "$REPO" --json assets \
-            --jq '.assets[] | "\(.name) \(.id) \(.size)"'
-
+          tag="$TAG"
+          echo "release $tag"
+          src=""
+          for i in $(seq 1 40); do
+            src=$(gh release view "$tag" --repo "$REPO" --json assets --jq '[.assets[] | select(.name | test("(?i)\\.apk$"))][0].name // ""')
+            [ -n "$src" ] && break
+            echo "waiting for the apk on $tag ($i)"
+            sleep 15
+          done
+          if [ -z "$src" ]; then echo "no apk asset on $tag"; exit 1; fi
+          echo "source asset: $src"
+          ver="${tag#v}"
           rm -rf dl && mkdir dl
           gh release download "$tag" --repo "$REPO" --pattern "$src" --dir dl
-          f=$(ls dl/*)
-          echo "downloaded $f $(stat -c%s "$f") bytes sha256 $(sha256sum "$f" | cut -d' ' -f1)"
-
-          for n in "${names[@]}"; do
+          f=$(ls dl/*.apk | head -1)
+          for n in "borsaplus-$ver.apk" "borsaplus-latest.apk"; do
             cp "$f" "dl/$n"
             gh release upload "$tag" "dl/$n" --repo "$REPO" --clobber
             echo "uploaded $n"
           done
-
-          # drop the counter-prefixed copies the browser uploader created
-          gh release view "$tag" --repo "$REPO" --json assets \
-            --jq '.assets[] | select(.name | test("^[0-9]+-")) | .name' |
-          while read -r bad; do
-            [ -z "$bad" ] && continue
-            gh release delete-asset "$tag" "$bad" --repo "$REPO" --yes
-            echo "deleted $bad"
-          done
-
-          gh release view "$tag" --repo "$REPO" --json assets \
-            --jq '.assets[] | "FINAL \(.name) \(.size) \(.digest // "")"'
+          gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[] | "FINAL \(.name) \(.size)"'
