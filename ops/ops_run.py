@@ -70,8 +70,21 @@ def read(rel):
         return f.read()
 
 
+RULES_FILE = "firestore.rules"
+
+
 def rules_source():
-    return {"files": [{"name": "firestore.rules", "content": read("firestore.rules")}]}
+    return {"files": [{"name": RULES_FILE, "content": read(RULES_FILE)}]}
+
+
+def set_project(p):
+    """Point the runner at another project (the app project borsa-plus-5827a)."""
+    global PROJ, RULES_API, FS_API, FCM_URL
+    PROJ = p
+    RULES_API = "https://firebaserules.googleapis.com/v1/projects/" + PROJ
+    FS_API = ("https://firestore.googleapis.com/v1/projects/" + PROJ
+              + "/databases/(default)/documents")
+    FCM_URL = "https://fcm.googleapis.com/v1/projects/" + PROJ + "/messages:send"
 
 
 def op_rules_get(t):
@@ -340,6 +353,11 @@ def op_send_device(t, req):
 def main():
     req_path = sys.argv[1] if len(sys.argv) > 1 else "ops/request.json"
     req = json.loads(read(req_path))
+    if req.get("project"):
+        set_project(req["project"])
+    global RULES_FILE
+    if req.get("rules_file"):
+        RULES_FILE = req["rules_file"]
     action = req.get("action")
     out = {"action": action, "at": __import__("datetime").datetime.utcnow().isoformat() + "Z"}
     try:
