@@ -27,3 +27,10 @@ jobs:
       - name: freshness check
         working-directory: jobs
         run: python watchdog.py
+
+      # Same mirror, but it must run even when the step above failed: a red run should still
+      # leave the app on the newest data it has.
+      - name: mirror into the app project (borsa-plus-5827a)
+        if: always()
+        working-directory: jobs
+        run: python mirror.py

@@ -50,3 +50,10 @@ jobs:
       - name: source freshness, fails the run when the list is stale
         working-directory: jobs
         run: python sharia_refresh.py --check --max-age 4
+
+      # Same mirror, but it must run even when the step above failed: a red run should still
+      # leave the app on the newest data it has.
+      - name: mirror into the app project (borsa-plus-5827a)
+        if: always()
+        working-directory: jobs
+        run: python mirror.py

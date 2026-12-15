@@ -42,3 +42,10 @@ jobs:
       - name: keep the hero on the live feed during the session
         working-directory: jobs
         run: python hero_live.py
+
+      # The app reads borsa-plus-5827a; every producer writes borsa-plus-f0779. This step is
+      # what carries the fresh doc across, so it belongs to the publish, not to a 10-minute
+      # cron that GitHub has never fired for this repo.
+      - name: mirror into the app project (borsa-plus-5827a)
+        working-directory: jobs
+        run: python mirror.py
