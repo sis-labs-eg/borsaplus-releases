@@ -42,7 +42,7 @@ jobs:
           gh release download "$tag" --repo "$REPO" --pattern "$src" --dir dl
           f=$(ls dl/*.apk | head -1)
           for n in "borsaplus-$ver.apk" "borsaplus-latest.apk"; do
-            cp "$f" "dl/$n"
+            if [ "$(basename "$f")" != "$n" ]; then cp "$f" "dl/$n"; fi
             gh release upload "$tag" "dl/$n" --repo "$REPO" --clobber
             echo "uploaded $n"
           done
