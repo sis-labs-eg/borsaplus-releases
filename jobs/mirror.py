@@ -11,8 +11,9 @@ fresh data without changing any producer.
 It also drops the old seed notices (their `at` is a plain string, not a timestamp)
 so the news list stays ordered by time.
 """
-import json, sys, urllib.parse
+import json, sys, datetime, urllib.parse
 from fcm_tok import token, call
+import fund_nav
 
 SRC = "https://firestore.googleapis.com/v1/projects/borsa-plus-f0779/databases/(default)/documents"
 DST = "https://firestore.googleapis.com/v1/projects/borsa-plus-5827a/databases/(default)/documents"
@@ -69,8 +70,48 @@ def mirror_notices(tok):
     return n
 
 
+CAIRO = datetime.timezone(datetime.timedelta(hours=2))
+
+
+def funds_get(tok):
+    r = call("GET", "%s/funds/latest" % SRC, tok=tok)
+    try:
+        return json.loads(r["fields"]["json"]["stringValue"])
+    except Exception:
+        return None
+
+
+def funds_put(tok, obj):
+    body = {"fields": {"json": {"stringValue": json.dumps(obj, ensure_ascii=False)},
+                       "asof": {"stringValue": obj.get("asof") or ""}}}
+    r = call("PATCH", "%s/funds/latest?updateMask.fieldPaths=json&updateMask.fieldPaths=asof" % SRC, body, tok=tok)
+    return "_http" not in r
+
+
+def refresh_funds(tok):
+    """Once a day after the close: fill the CI funds' unit prices from snduk.com."""
+    now = datetime.datetime.now(CAIRO)
+    doc = funds_get(tok)
+    if not doc:
+        return "no funds doc"
+    stale = [f for f in doc.get("funds", []) if f.get("s") in ("CEX", "CTI", "CMS")
+             and (f.get("d") or "") < now.strftime("%Y-%m-%d")]
+    if not stale:
+        return "already current"
+    if not (now.hour >= 16 or now.hour <= 7):
+        return "outside the refresh window"
+    try:
+        return fund_nav.refresh(tok, lambda: doc, lambda o: funds_put(tok, o))
+    except Exception as e:
+        return "fund_nav failed: %s" % e
+
+
 def main():
     tok = token()
+    try:
+        print("funds:", refresh_funds(tok))
+    except Exception as e:
+        print("funds skipped:", e)
     d = mirror_docs(tok)
     s = drop_seed_notices(tok)
     nn = mirror_notices(tok)
