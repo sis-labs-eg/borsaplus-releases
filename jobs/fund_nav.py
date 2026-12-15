@@ -75,12 +75,7 @@ def refresh(tok, get_doc, put_doc, log=print):
             continue
         if f.get("d") == p["d"] and f.get("c") == p["c"]:
             continue
-        old = f.get("c")
-        if old and p["d"] != f.get("d"):
-            try:
-                f["m"] = round((p["c"] / float(old) - 1.0) * 100.0, 2)
-            except Exception:
-                pass
+        # m is the monthly change, produced elsewhere: leave it alone
         f["c"] = p["c"]
         f["d"] = p["d"]
         changed.append((f["s"], p["c"], p["d"]))
