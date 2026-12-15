@@ -14,6 +14,7 @@ so the news list stays ordered by time.
 import json, sys, datetime, urllib.parse
 from fcm_tok import token, call
 import fund_nav
+import pubdocs
 
 SRC = "https://firestore.googleapis.com/v1/projects/borsa-plus-f0779/databases/(default)/documents"
 DST = "https://firestore.googleapis.com/v1/projects/borsa-plus-5827a/databases/(default)/documents"
@@ -116,7 +117,14 @@ def main():
     d = mirror_docs(tok)
     s = drop_seed_notices(tok)
     nn = mirror_notices(tok)
-    print(json.dumps({"docs": d, "seed_dropped": s, "notices": nn, "problems": problems}, ensure_ascii=False))
+    # aggregate docs for the read-optimised app (docs/pub_live, docs/pub_daily); nothing is replaced
+    try:
+        pub = pubdocs.main(tok)
+    except Exception as e:
+        pub = {"error": "%s: %s" % (type(e).__name__, e)}
+    problems.extend(pubdocs.problems)
+    print(json.dumps({"docs": d, "seed_dropped": s, "notices": nn, "pub": pub,
+                      "problems": problems}, ensure_ascii=False))
     return 1 if problems else 0
 
 
