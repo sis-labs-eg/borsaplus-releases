@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  actions: write   # recovery dispatch of a missed session-scan/session-docs run
 
 jobs:
   check:
@@ -26,6 +27,9 @@ jobs:
       - run: pip install --quiet google-auth requests
       - name: freshness check
         working-directory: jobs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BP_REPO: ${{ github.repository }}
         run: python watchdog.py
 
       # Same mirror, but it must run even when the step above failed: a red run should still

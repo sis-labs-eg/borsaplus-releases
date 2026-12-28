@@ -1,9 +1,14 @@
 name: session-docs
 # 16:32 Cairo (14:32 UTC), Sunday-Thursday: the "ملخص جلسة اليوم" card (session/latest) and
 # idx/EGX30. Two minutes after watchdog's :30 tick so the two never start in the same minute.
+# Backstops at 17:32/19:32/21:32 Cairo (15:32/17:32/19:32 UTC) the same evening: GitHub
+# dropped the 28 Dec 2026 fire entirely and the summary card stayed on the 27/12 session.
+# Repeats are safe: session_scan.py's trading-day guard refuses to write before the close
+# is final and simply rewrites the same close afterwards.
 on:
   schedule:
     - cron: '32 14 * * 0-4'
+    - cron: '32 15,17,19 * * 0-4'
   workflow_dispatch:
 
 permissions:

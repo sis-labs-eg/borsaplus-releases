@@ -228,6 +228,46 @@ def app_copy_fresh(t, now_utc, checked):
     return out
 
 
+CRITICAL_MISSED = []   # (label, slot) filled by critical_fires, consumed by main()
+
+
+def dispatch_recovery(t, label, slot):
+    """Re-dispatch a missed afternoon workflow once per Cairo date instead of only
+    failing the run. Deduped via ops_state/recovery_<date>_<label> in f0779, so the
+    every-30-minutes watchdog cannot spam dispatches while a doc stays unwritten.
+    The dispatched workflow's own trading-day guard still decides whether writing
+    today's close is allowed, so a late dispatch can never stamp a stale row."""
+    wf = {"session-scan": "session-scan.yml", "session-docs": "session-docs.yml"}.get(label)
+    repo = (os.environ.get("BP_REPO") or os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    gh = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+    if not wf or not repo or not gh:
+        print("recovery for %s skipped (no repo/token in env)" % label)
+        return
+    key = "recovery_%s_%s" % (slot.astimezone(TZ).date().isoformat(), label)
+    if get_state(t, key):
+        print("recovery for %s already dispatched today" % label)
+        return
+    import urllib.request, urllib.error
+    req = urllib.request.Request(
+        "https://api.github.com/repos/%s/actions/workflows/%s/dispatches" % (repo, wf),
+        data=json.dumps({"ref": "main"}).encode(),
+        method="POST",
+        headers={"Authorization": "Bearer " + gh,
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json",
+                 "X-GitHub-Api-Version": "2022-11-28"})
+    try:
+        with urllib.request.urlopen(req, timeout=25) as r:
+            print("recovery dispatched %s -> %s (HTTP %s)" % (label, wf, r.status))
+    except Exception as e:
+        print("recovery dispatch for %s failed: %s" % (label, str(e)[:200]))
+        return
+    call("PATCH", BASE + "ops_state/" + key,
+         {"fields": {"json": {"stringValue": json.dumps(
+             {"at": iso(datetime.datetime.now(UTC)), "workflow": wf,
+              "slot": iso(slot)}, ensure_ascii=False)}}}, tok=t)
+
+
 def critical_fires(t, now_utc, cairo, checked):
     """One clear line per afternoon fire that never landed on a trading day."""
     if cairo.weekday() not in (6, 0, 1, 2, 3):
@@ -243,6 +283,7 @@ def critical_fires(t, now_utc, cairo, checked):
         if stamp is None or stamp < slot:
             out.append("the %s run (expected %s UTC) has not written %s yet"
                        % (label, slot.strftime("%H:%M"), path))
+            CRITICAL_MISSED.append((label, slot))
     return out
 
 
@@ -286,6 +327,17 @@ def main():
     warns = app_copy_fresh(t, n, checked) + critical_fires(t, n, cairo, checked)
     for w in warns:
         print("::warning::" + w)
+
+    # Recovery, not just a red run: dispatch today's missed afternoon workflow once.
+    # Same Cairo calendar day as the slot only - in the small hours the slot belongs
+    # to yesterday's session and its guard would refuse the write anyway (the
+    # evening backstop crons cover a dropped fire until then).
+    for label, slot in CRITICAL_MISSED:
+        if slot.astimezone(TZ).date() == cairo.date() and cairo.hour <= 23:
+            try:
+                dispatch_recovery(t, label, slot)
+            except Exception as e:
+                print("recovery for %s raised: %s" % (label, str(e)[:200]))
 
     topic = os.environ.get("BP_ALERT_TOPIC", "").strip()
     push_on = os.environ.get("BP_ALERT_PUSH", "").strip() == "1" and bool(topic)

@@ -1,5 +1,11 @@
 name: hero-live
-# Two backstop fires a day, 11:10 and 13:10 Cairo (09:10 and 11:10 UTC), Sunday-Thursday.
+# Backstop fires before and throughout the session, Sunday-Thursday: every 10 minutes
+# 09:00-14:50 Cairo in winter (07:00-12:50 UTC; 10:00-13:50 in summer when Cairo is UTC+3,
+# still inside the session), plus the original two. GitHub drops and delays scheduled
+# fires, so one or two fires a day left the hero frozen on yesterday's close for a whole
+# session on 27-28 Dec 2026 when the runs landed after the close or not at all. The job
+# is idempotent (nothing re-adds i30/c30 during the session) and mirror.py now applies
+# the same strip, so these fires are a backstop, not the only path.
 #
 # The home hero card reads Firestore session/latest first and only falls back to the live feed when
 # i30 is absent, so during a session it would keep showing yesterday's close while the board below is
@@ -16,6 +22,7 @@ name: hero-live
 on:
   schedule:
     - cron: '10 9,11 * * 0-4'
+    - cron: '*/10 7-12 * * 0-4'
   workflow_dispatch:
 
 permissions:

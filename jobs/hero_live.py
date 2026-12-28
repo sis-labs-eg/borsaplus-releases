@@ -28,6 +28,50 @@ def get_json(url):
     return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=25))
 
 
+_live_cache = None
+
+
+def market_live_today():
+    """True only while Mubasher's EGX30 priceDate is today (Cairo): a session is live
+    right now. Fail-safe False on any read error, so callers keep the stored close."""
+    global _live_cache
+    if _live_cache is not None:
+        return _live_cache
+    today = datetime.datetime.now(TZ).date().isoformat()
+    try:
+        idx = get_json(MUB)["data"]
+        egx30 = next((o for o in idx if o.get("code") == "EGX30"), None)
+        _live_cache = ((egx30 or {}).get("priceDate") or "") == today
+    except Exception as e:
+        print("mubasher live check failed:", str(e)[:120])
+        _live_cache = False
+    return _live_cache
+
+
+def stripped_session_fields(fields):
+    """Firestore fields of session/latest with i30/c30 dropped while today's session is
+    live and today's close is not written yet; unchanged otherwise.
+
+    mirror.py applies this to the copy it sends to the app project, so every producer's
+    mirror step (hourly news, watchdog, session-scan, ...) keeps the hero on the live feed
+    during the session even when this job's own cron fires are dropped or run late.
+    Returns (fields, stripped_bool)."""
+    try:
+        doc = json.loads((fields or {})["json"]["stringValue"])
+    except Exception:
+        return fields, False
+    today = datetime.datetime.now(TZ).date().isoformat()
+    if doc.get("d") == today or ("i30" not in doc and "c30" not in doc):
+        return fields, False
+    if not market_live_today():
+        return fields, False
+    doc.pop("i30", None)
+    doc.pop("c30", None)
+    out = dict(fields)
+    out["json"] = {"stringValue": json.dumps(doc, ensure_ascii=False)}
+    return out, True
+
+
 def main():
     dry = "--dry" in sys.argv
     today = datetime.datetime.now(TZ).date().isoformat()

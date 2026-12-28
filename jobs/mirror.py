@@ -14,6 +14,7 @@ so the news list stays ordered by time.
 import json, sys, datetime, urllib.parse
 from fcm_tok import token, call
 import fund_nav
+import hero_live
 import pubdocs
 
 SRC = "https://firestore.googleapis.com/v1/projects/borsa-plus-f0779/databases/(default)/documents"
@@ -36,6 +37,16 @@ def mirror_docs(tok):
             problems.append("read %s: %s %s" % (d, r["_http"], r["_body"][:120]))
             continue
         fields = r.get("fields") or {}
+        if d == "session/latest":
+            # While today's session is live, the app copy must not carry yesterday's
+            # i30/c30 close: the hero card reads it before the live feed and would
+            # freeze on yesterday's close all session. Stripping here means every
+            # producer's mirror step (and pubdocs, which aggregates the copied doc)
+            # carries the live-ready copy; session_scan writes the real close back
+            # after the close, which then mirrors through unchanged.
+            fields, stripped = hero_live.stripped_session_fields(fields)
+            if stripped:
+                print("session/latest: stripped stale i30/c30 for the live session")
         for target in (d, "docs/" + flat(d)):
             w = call("PATCH", "%s/%s" % (DST, target), {"fields": fields}, tok=tok)
             if "_http" in w:
